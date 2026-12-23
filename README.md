@@ -1,3 +1,33 @@
+# YT-Auto V2 — Growth Engine
+
+The scheduled job now prioritizes **one original, standalone English Short per run**
+(two daily runs at 06:00 and 18:00 PKT). Sunday 20:30 PKT runs a 2–4 minute
+horizontal explainer instead; existing active story series still take precedence.
+
+- Initial content experiment: 60% film/entertainment, 25% sports, 15% tech.
+- Filters US trends by niche and uses multiple linked publisher headlines as research
+  leads. Headlines are not independently fact-checked; avoid unsupported news claims.
+  Evergreen film craft, sports tactics and tech explainers are the fallback.
+- Writes purpose-built complete Shorts instead of cutting regular narration mid-sentence.
+- Renders phrase-level captions timed to scene audio; rejects duration, stock-footage,
+  missing-audio or aspect-ratio failures rather than publishing incomplete content.
+- Stores video IDs and topic history in growth_state.json; skips duplicate or very similar
+  recent topics. Uses available 48h+ public view snapshots to adjust niche allocation
+  after sufficient samples, otherwise uses initial weights. No private Studio metrics.
+- Keeps existing Gemini/Groq, Edge-TTS, Pexels and YouTube OAuth credentials.
+
+**Preview:** in Actions, select YT-Auto V2, Run workflow and keep dry_run checked.
+The output video and thumbnail are saved as a preview artifact without uploading.
+For a local preview run `YT_DRY_RUN=1 python main.py`. For a longer preview use
+`YT_DRY_RUN=1 GROWTH_LONG_FORM=1 python main.py`.
+
+**Testing:** `python -m unittest discover -s tests -v`. Tests use mocked internet
+services and a real FFmpeg smoke render. Live API credentials and production runs
+must be checked separately. A quality failure skips publication; no view or subscriber
+growth is guaranteed. The initial schedule is an experiment, not audience analytics.
+
+---
+
 # 🚀 AutoTube AI: 100% Free Autonomous YouTube Video & Shorts Automation Studio
 
 [![GitHub Stars](https://img.shields.io/github/stars/musaibahmed830/YT-Auto-?style=for-the-badge&logo=github)](https://github.com/musaibahmed830/YT-Auto-)
@@ -146,3 +176,4 @@ Contributions, stars ⭐, and feature requests are welcome! Feel free to open an
 
 ## 📄 License
 This project is licensed under the MIT License - see the [LICENSE](LICENSE) file for details.
+
