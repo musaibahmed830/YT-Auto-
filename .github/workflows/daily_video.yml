@@ -1,6 +1,10 @@
 name: YT-Auto V2 (Growth Engine & Story Series)
 
 on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/one-time-growth-upload-20261223.txt'
   schedule:
     - cron: "0 1 * * *"  # 6 AM PKT; evening in parts of North America
     - cron: "0 13 * * *" # 6 PM PKT; test a second audience window
