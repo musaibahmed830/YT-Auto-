@@ -6,6 +6,7 @@ client_secret.json
 *.json
 !package.json
 !series_state.json
+!growth_state.json
 data/
 *.db
 
@@ -32,3 +33,4 @@ output/
 
 # ── Google Site Verification (keep it local only) ──────────────────────────
 googleda48b47f36f66c9f.html
+

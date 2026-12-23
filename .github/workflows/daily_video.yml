@@ -1,10 +1,20 @@
-name: YouTube Automation (Story Series & Shorts)
+name: YT-Auto V2 (Growth Engine & Story Series)
 
 on:
   schedule:
-    - cron: "0 1,13 * * *"   # Runs twice daily at 6:00 AM and 6:00 PM PKT (01:00 & 13:00 UTC)
+    - cron: "0 1 * * *"  # 6 AM PKT; evening in parts of North America
+    - cron: "0 13 * * *" # 6 PM PKT; test a second audience window
+    - cron: "30 15 * * 0" # Sunday: one longer explainer
   workflow_dispatch:
     inputs:
+      dry_run:
+        description: "Render only (no YouTube upload)"
+        type: boolean
+        default: true
+      long_form:
+        description: "Generate a longer explainer instead of a Short"
+        type: boolean
+        default: false
       story_prompt:
         description: "New Story Prompt (Leave blank to continue active series or daily trending)"
         required: false
@@ -15,8 +25,13 @@ on:
         default: "5"
         type: string
 
+concurrency:
+  group: yt-auto-production
+  cancel-in-progress: false
+
 jobs:
   build-and-upload:
+    if: github.ref == 'refs/heads/main' || (github.event_name == 'workflow_dispatch' && inputs.dry_run)
     runs-on: ubuntu-latest
     timeout-minutes: 60
     permissions:
@@ -44,7 +59,10 @@ jobs:
       - name: Install Python dependencies
         run: pip install -r requirements.txt
 
-      - name: Run automated video & shorts pipeline
+      - name: Run offline regression tests
+        run: python -m unittest discover -s tests -v
+
+      - name: Run growth video pipeline
         env:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
@@ -52,13 +70,26 @@ jobs:
           YT_CLIENT_ID: ${{ secrets.YT_CLIENT_ID }}
           YT_CLIENT_SECRET: ${{ secrets.YT_CLIENT_SECRET }}
           YT_REFRESH_TOKEN: ${{ secrets.YT_REFRESH_TOKEN }}
+          YT_DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run && '1' || '0' }}
+          GROWTH_LONG_FORM: ${{ (github.event.schedule == '30 15 * * 0' || inputs.long_form) && '1' || '0' }}
+          GROWTH_GEO: US
           STORY_PROMPT: ${{ github.event.inputs.story_prompt }}
           STORY_EPISODES: ${{ github.event.inputs.story_episodes }}
         run: python main.py
 
-      - name: Commit and push series progress
+      - name: Save preview artifacts
+        if: github.event_name == 'workflow_dispatch' && inputs.dry_run
+        uses: actions/upload-artifact@v4
+        with:
+          name: yt-auto-preview
+          path: output/
+          retention-days: 3
+
+      - name: Commit and push series and growth progress
+        if: always() && github.ref == 'refs/heads/main' && !(github.event_name == 'workflow_dispatch' && inputs.dry_run)
         run: |
           git config --global user.name "github-actions[bot]"
           git config --global user.email "github-actions[bot]@users.noreply.github.com"
-          git add series_state.json || true
-          git diff --staged --quiet || (git commit -m "Update series state [skip ci]" && git push)
+          git add series_state.json growth_state.json
+          git diff --staged --quiet || (git commit -m "Update growth and series state [skip ci]" && git push)
+

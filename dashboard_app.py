@@ -495,15 +495,17 @@ def _execute_single_video_task(topic: str, format: str = "both", channel_id: Opt
         if format in ("short", "both"):
             update_episode_progress(70, "Assembling 9:16 Vertical Short...", "single")
             vid_short_path = os.path.join(OUTPUT_DIR, "single_short.mp4")
-            short_scenes = scenes[:4] if len(scenes) >= 4 else scenes
-            short_title = f"{pkg['title'][:50]} #shorts" if "#shorts" not in pkg["title"].lower() else pkg["title"]
+            short_pkg = generate_script(topic, format="short")
+            short_scenes = ensure_scenes(short_pkg)
+            short_title = f"{short_pkg['title']} #shorts" if "#shorts" not in short_pkg["title"].lower() else short_pkg["title"]
             assemble_synced_video(
                 scenes=short_scenes,
                 title_text=short_title,
                 out_path=vid_short_path,
                 work_dir=os.path.join(WORK_DIR, "dash_single_short"),
                 orientation="vertical",
-                max_duration=22.0,
+                max_duration=50.0,
+                strict=True,
             )
             thumb_short_path = os.path.join(OUTPUT_DIR, "single_short_thumb.jpg")
             update_episode_progress(80, "Generating attractive thumbnail for Short...", "single")
@@ -514,8 +516,8 @@ def _execute_single_video_task(topic: str, format: str = "both", channel_id: Opt
                 short_vid_id = upload_video(
                     video_path=vid_short_path,
                     title=short_title,
-                    description=pkg["description"],
-                    tags=pkg.get("tags", []) + ["shorts"],
+                    description=short_pkg["description"],
+                    tags=short_pkg.get("tags", []) + ["shorts"],
                     thumbnail_path=thumb_short_path,
                     privacy_status=target_ch.get("privacy_status", "public"),
                     channel_credentials=target_ch,
@@ -670,3 +672,4 @@ if __name__ == "__main__":
     print(f"🚀 AutoTube AI Studio Dashboard: http://localhost:{port}")
     print(f"=======================================================\n")
     uvicorn.run("dashboard_app:app", host="0.0.0.0", port=port, reload=True)
+

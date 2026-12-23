@@ -54,6 +54,7 @@ def fetch_scene_clip(
     orientation: str = "landscape",
     min_duration: float = 5.0,
     api_key: Optional[str] = None,
+    *, strict: bool = False,
 ) -> str:
     """
     Downloads a stock clip specifically matching a scene's action/subject.
@@ -75,7 +76,8 @@ def fetch_scene_clip(
     if len(words) > 2:
         candidate_queries.append(" ".join(words[-2:]))
         candidate_queries.append(words[0])
-    candidate_queries.extend(["cinematic mystery", "dramatic storm nature", "dark background abstract"])
+    if not strict:
+        candidate_queries.extend(["cinematic mystery", "dramatic storm nature", "dark background abstract"])
 
     if clean_key:
         for q in candidate_queries:
@@ -118,6 +120,9 @@ def fetch_scene_clip(
                         return out_path
             except Exception as e:
                 print(f"[fetch_visuals] Error searching Pexels for '{q}': {e}")
+
+    if strict:
+        raise RuntimeError(f"No relevant licensed stock footage found for {query!r}")
 
     # Fallback if no clip downloaded: generate procedural background
     print(f"[fetch_visuals] Generating procedural fallback for scene '{query[:30]}'...")
@@ -327,3 +332,4 @@ def fetch_person_photos(person_name: str, out_dir: str, max_photos: int = 6) -> 
 if __name__ == "__main__":
     result = fetch_clips(["ocean waves", "city traffic at night"], "test_clips")
     print(result)
+

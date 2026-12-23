@@ -8,6 +8,7 @@ from __future__ import annotations
 import os
 import subprocess
 import json
+import textwrap
 from typing import Optional, List, Dict, Any
 
 
@@ -155,6 +156,44 @@ def assemble_video(
     return out_path
 
 
+def _ass_time(seconds: float) -> str:
+    ticks = max(0, round(seconds * 100))
+    hours, rem = divmod(ticks, 360000)
+    minutes, rem = divmod(rem, 6000)
+    secs, centis = divmod(rem, 100)
+    return f"{hours}:{minutes:02d}:{secs:02d}.{centis:02d}"
+
+
+def write_scene_captions(path: str, text: str, duration: float, vertical: bool) -> None:
+    """Phrase-level captions distributed across actual scene audio duration."""
+    width, height = (1080, 1920) if vertical else (1920, 1080)
+    font, margin, horizontal_margin = (76, 410, 105) if vertical else (62, 100, 180)
+    words = text.split()
+    chunks = [words[i:i+5] for i in range(0, len(words), 5)]
+    header = f"""[Script Info]
+ScriptType: v4.00+
+PlayResX: {width}
+PlayResY: {height}
+WrapStyle: 0
+[V4+ Styles]
+Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
+Style: Caption,DejaVu Sans,{font},&H00FFFFFF,&H0000FFFF,&H00101520,&H70000000,-1,0,0,0,100,100,0,0,1,4,2,2,{horizontal_margin},{horizontal_margin},{margin},1
+[Events]
+Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
+"""
+    elapsed_words = 0
+    lines = []
+    for chunk in chunks:
+        begin = duration * elapsed_words / len(words)
+        elapsed_words += len(chunk)
+        end = duration * elapsed_words / len(words)
+        clean = " ".join(chunk).replace(chr(92), "").replace("{", "(").replace("}", ")")
+        wrapped = r"\N".join(textwrap.wrap(clean, width=24 if vertical else 42, break_long_words=False))
+        lines.append(f"Dialogue: 0,{_ass_time(begin)},{_ass_time(end)},Caption,,0,0,0,,{wrapped}")
+    with open(path, "w", encoding="utf-8") as file:
+        file.write(header + "\n".join(lines) + "\n")
+
+
 def assemble_synced_video(
     scenes: List[Dict[str, Any]],
     title_text: str,
@@ -162,6 +201,7 @@ def assemble_synced_video(
     work_dir: str = "work",
     orientation: str = "horizontal",
     max_duration: Optional[float] = None,
+    *, strict: bool = False,
 ) -> str:
     """
     Renders a video where every scene's visual clip matches the exact words spoken
@@ -187,6 +227,8 @@ def assemble_synced_video(
 
     for idx, sc in enumerate(scenes):
         if max_duration and total_elapsed >= max_duration:
+            if strict:
+                raise RuntimeError("Narration exceeds duration limit")
             break
 
         scene_text = sc.get("text", "").strip()
@@ -200,11 +242,21 @@ def assemble_synced_video(
         sc_dur = _get_duration(sc_audio)
 
         if max_duration and (total_elapsed + sc_dur) > max_duration:
+            if strict:
+                raise RuntimeError("Narration exceeds duration limit; refusing to cut the ending")
             sc_dur = max(max_duration - total_elapsed, 2.0)
 
         # 2. Fetch specific matching clip
         sc_raw_clip = os.path.join(work_dir, f"sc_{idx:02d}_{orientation}_raw.mp4")
-        fetch_scene_clip(scene_query, sc_raw_clip, orientation=orientation, min_duration=sc_dur)
+        fetch_scene_clip(scene_query, sc_raw_clip, orientation=orientation, min_duration=sc_dur, strict=strict)
+        video_filter = f"{scale_filter},fps=30,format=yuv420p"
+        if strict:
+            caption_path = os.path.abspath(os.path.join(work_dir, f"captions_{idx:02d}.ass"))
+            write_scene_captions(caption_path, scene_text, sc_dur, is_vertical)
+            # GitHub Actions uses a safe deterministic workspace path.
+            if any(c in caption_path for c in "':,[]"):
+                raise ValueError("Unsupported characters in captions path")
+            video_filter += f",ass='{caption_path}'"
 
         # 3. Trim / loop clip to exactly match the scene's audio duration and mux together
         sc_rendered = os.path.join(work_dir, f"sc_{idx:02d}_{orientation}_rendered.mp4")
@@ -214,7 +266,8 @@ def assemble_synced_video(
                     "ffmpeg", "-y",
                     "-stream_loop", "-1", "-i", sc_raw_clip,
                     "-i", sc_audio,
-                    "-vf", f"{scale_filter},fps=30,format=yuv420p",
+                    "-vf", video_filter,
+                    "-map", "0:v:0", "-map", "1:a:0",
                     "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p",
                     "-c:a", "aac", "-ar", "44100", "-ac", "2", "-b:a", "192k",
                     "-t", str(sc_dur),
@@ -226,6 +279,8 @@ def assemble_synced_video(
             total_elapsed += sc_dur
             print(f"[assemble_video] Scene {idx+1}/{len(scenes)} rendered: '{scene_query}' ({sc_dur:.1f}s)")
         except subprocess.CalledProcessError as e:
+            if strict:
+                raise RuntimeError(f"Scene {idx+1} render failed") from e
             print(f"[assemble_video] Error rendering scene {idx}: {e.stderr[:300] if e.stderr else e}")
 
     if not rendered_scene_files:
@@ -268,6 +323,11 @@ def assemble_synced_video(
             check=True, capture_output=True, text=True,
         )
 
+    if strict:
+        # Captions start instantly; avoid a competing title card.
+        os.replace(unbranded_video, out_path)
+        return out_path
+
     # Title card overlay on first 3.5 seconds
     clean_title = "".join(c for c in title_text if 32 <= ord(c) <= 126 and c not in "'%:[]\\")
     safe_title = clean_title.replace(":", "\\:").strip()
@@ -302,3 +362,4 @@ def assemble_synced_video(
 
 if __name__ == "__main__":
     print("Run via main.py with real clip/voiceover paths.")
+
